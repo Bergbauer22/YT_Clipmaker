@@ -69,6 +69,104 @@ function parseTC(text) {
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
+/* ------------------------------------------------------------ themes */
+
+const THEMES = [
+  { id: 'orange-dark',  labelKey: 'theme.orangeDark',  dots: ['#ff7a35', '#101319'] },
+  { id: 'orange-light', labelKey: 'theme.orangeLight', dots: ['#d95c0c', '#ffffff'] },
+  { id: 'green-dark',   labelKey: 'theme.greenDark',   dots: ['#1bd96a', '#1e2026'] },
+  { id: 'green-light',  labelKey: 'theme.greenLight',  dots: ['#009f52', '#ffffff'] },
+];
+
+function applyTheme(id) {
+  const theme = THEMES.some((th) => th.id === id) ? id : 'orange-dark';
+  document.documentElement.dataset.theme = theme;
+  renderThemePicker();
+}
+
+function renderThemePicker() {
+  const grid = $('#theme-grid');
+  if (!grid) return;
+  const active = document.documentElement.dataset.theme;
+  grid.innerHTML = '';
+
+  for (const theme of THEMES) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'theme-card' + (theme.id === active ? ' active' : '');
+    card.innerHTML = `<span class="theme-dots">
+        <i style="background:${theme.dots[0]}"></i><i style="background:${theme.dots[1]}"></i>
+      </span><span></span>`;
+    card.lastElementChild.textContent = t(theme.labelKey);
+    card.addEventListener('click', () => {
+      applyTheme(theme.id);
+      saveSettings({ theme: theme.id }, true);
+      toast(t('toast.themeChanged'), 'ok');
+    });
+    grid.appendChild(card);
+  }
+}
+
+/* ------------------------------------------------------------ undo / redo
+
+   One snapshot per edit: the in/out points plus the segment list. View and
+   zoom deliberately stay out of it - undoing a zoom would be noise.        */
+
+const editHistory = { stack: [], index: -1, muted: false };
+
+const snapshot = () => ({
+  in: state.inPoint,
+  out: state.outPoint,
+  segments: state.segments.map((s) => ({ ...s })),
+});
+
+function resetHistory() {
+  editHistory.stack = [{ ...snapshot(), labelKey: null }];
+  editHistory.index = 0;
+  updateHistoryButtons();
+}
+
+function pushHistory(labelKey) {
+  if (editHistory.muted) return;
+  editHistory.stack = editHistory.stack.slice(0, editHistory.index + 1);
+  editHistory.stack.push({ ...snapshot(), labelKey });
+  if (editHistory.stack.length > 100) editHistory.stack.shift();
+  editHistory.index = editHistory.stack.length - 1;
+  updateHistoryButtons();
+}
+
+function applySnapshot(snap) {
+  editHistory.muted = true;
+  state.inPoint = snap.in;
+  state.outPoint = snap.out;
+  state.segments = snap.segments.map((s) => ({ ...s }));
+  syncInOutUI();
+  renderSegments();
+  editHistory.muted = false;
+  updateHistoryButtons();
+}
+
+function undo() {
+  if (editHistory.index <= 0) return toast(t('toast.undoEmpty'));
+  const undone = editHistory.stack[editHistory.index].labelKey;
+  editHistory.index--;
+  applySnapshot(editHistory.stack[editHistory.index]);
+  toast(t('toast.undo', { what: undone ? t(undone) : '—' }));
+}
+
+function redo() {
+  if (editHistory.index >= editHistory.stack.length - 1) return toast(t('toast.redoEmpty'));
+  editHistory.index++;
+  const snap = editHistory.stack[editHistory.index];
+  applySnapshot(snap);
+  toast(t('toast.redo', { what: snap.labelKey ? t(snap.labelKey) : '—' }));
+}
+
+function updateHistoryButtons() {
+  $('#undo-btn').disabled = editHistory.index <= 0;
+  $('#redo-btn').disabled = editHistory.index >= editHistory.stack.length - 1;
+}
+
 /* ------------------------------------------------------------ toasts / api */
 
 function toast(msg, kind = '') {
@@ -215,6 +313,7 @@ async function loadSettings() {
   state.settings = s;
   state.containers = s.containers;
   setLang(s.language || 'en');
+  applyTheme(s.theme || 'orange-dark');
 
   $('#set-language').value = s.language || 'en';
   $('#set-resolution').value = String(s.resolution);
@@ -333,6 +432,7 @@ async function loadVideo(url) {
     syncInOutUI();
     $('#export-btn').disabled = false;
     $('#queue-btn').disabled = false;
+    resetHistory();
     $('#url-input').blur();
     state.settings.recents = [
       { id: info.id, title: info.title, duration: info.duration, thumb: info.thumbnail },
@@ -580,6 +680,9 @@ timeline.addEventListener('pointermove', (e) => {
 timeline.addEventListener('pointerleave', () => $('#tl-hover').classList.add('hidden'));
 
 timeline.addEventListener('pointerup', (e) => {
+  if (state.dragging === 'in' || state.dragging === 'out') {
+    pushHistory(state.dragging === 'in' ? 'hist.in' : 'hist.out');
+  }
   state.dragging = null;
   $$('.tl-handle').forEach((h) => h.classList.remove('dragging'));
   timeline.releasePointerCapture(e.pointerId);
@@ -637,6 +740,8 @@ minimap.addEventListener('pointerup', (e) => {
   minimap.releasePointerCapture(e.pointerId);
 });
 
+$('#undo-btn').addEventListener('click', undo);
+$('#redo-btn').addEventListener('click', redo);
 $('#zoom-in').addEventListener('click', () => zoomAt(1.6, state.current));
 $('#zoom-out').addEventListener('click', () => zoomAt(1 / 1.6, state.current));
 $('#zoom-sel').addEventListener('click', zoomToSelection);
@@ -648,12 +753,14 @@ function setIn(t2 = state.current) {
   state.inPoint = clamp(t2, 0, state.duration);
   if (state.outPoint <= state.inPoint) state.outPoint = state.duration;
   syncInOutUI();
+  pushHistory('hist.in');
 }
 
 function setOut(t2 = state.current) {
   state.outPoint = clamp(t2, 0, state.duration);
   if (state.inPoint >= state.outPoint) state.inPoint = 0;
   syncInOutUI();
+  pushHistory('hist.out');
 }
 
 $$('[data-set]').forEach((btn) =>
@@ -709,6 +816,7 @@ function addSegment() {
   if (state.outPoint - state.inPoint < 0.05) return toast(t('toast.segmentShort'), 'error');
   state.segments.push({ ...currentExportSpec(), id: Math.random().toString(36).slice(2, 8) });
   renderSegments();
+  pushHistory('hist.segAdd');
   toast(t('toast.segmentSaved'));
 }
 
@@ -732,10 +840,12 @@ function renderSegments() {
       state.outPoint = seg.end;
       syncInOutUI();
       seek(seg.start);
+      pushHistory('hist.segLoad');
     };
     li.querySelector('[data-act=del]').onclick = () => {
       state.segments.splice(idx, 1);
       renderSegments();
+      pushHistory('hist.segDel');
     };
     list.appendChild(li);
   });
@@ -749,6 +859,7 @@ $('#segments-export').addEventListener('click', async () => {
   }
   state.segments = [];
   renderSegments();
+  pushHistory('hist.segClear');
 });
 
 /* ------------------------------------------------------------ jobs */
@@ -987,6 +1098,7 @@ function refreshDynamicText() {
   defaults.value = keep;
 
   updateContainerHint();
+  renderThemePicker();
   renderBadges();
   renderJobs();
   renderSegments();
@@ -1057,6 +1169,12 @@ document.addEventListener('keydown', (e) => {
   const modalOpen = $$('.modal').some((m) => !m.classList.contains('hidden'));
   if (modalOpen && e.key !== '?') return;
 
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key)) {
+    e.preventDefault();
+    (e.key.toLowerCase() === 'y' || e.shiftKey) ? redo() : undo();
+    return;
+  }
+
   const big = e.ctrlKey || e.metaKey ? 10 : e.shiftKey ? 1 : null;
 
   switch (e.key) {
@@ -1079,6 +1197,7 @@ document.addEventListener('keydown', (e) => {
       state.inPoint = 0;
       state.outPoint = state.duration;
       syncInOutUI();
+      pushHistory('hist.reset');
       toast(t('toast.selectionReset'));
       break;
     case 'p': case 'P': toggleLoop(); break;
@@ -1119,6 +1238,7 @@ window.addEventListener('blur', () => {
 
   await loadSettings();
   syncInOutUI();
+  resetHistory();
   refreshJobs();
 
   try {

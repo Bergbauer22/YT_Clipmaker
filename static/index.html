@@ -80,6 +80,9 @@
     <!-- Timeline -->
     <div class="timeline-wrap">
       <div class="timeline-head">
+        <button id="undo-btn" class="icon-btn icon-btn-sm" data-i18n-title="tl.undo" disabled>↶</button>
+        <button id="redo-btn" class="icon-btn icon-btn-sm" data-i18n-title="tl.redo" disabled>↷</button>
+        <span class="head-sep"></span>
         <span class="tl-zoom-label" data-i18n="tl.zoom">Zoom</span>
         <span id="zoom-level" class="chip chip-quiet">1.0×</span>
         <button id="zoom-out" class="icon-btn icon-btn-sm" data-i18n-title="tl.zoomOut">−</button>
@@ -223,6 +226,11 @@
         </select>
       </label>
 
+      <div class="field">
+        <span data-i18n="set.theme">Colour theme</span>
+        <div class="theme-grid" id="theme-grid"></div>
+      </div>
+
       <label class="field">
         <span data-i18n="set.defaultRes">Default resolution</span>
         <select id="set-resolution">
@@ -319,6 +327,7 @@
       <div><kbd>+</kbd> / <kbd>−</kbd></div><div data-i18n="help.rate"></div>
       <div><kbd>A</kbd></div><div data-i18n="help.segment"></div>
       <div><kbd>Enter</kbd></div><div data-i18n="help.export"></div>
+      <div><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></div><div data-i18n="help.undo"></div>
       <div><kbd>S</kbd> / <kbd>?</kbd></div><div data-i18n="help.modals"></div>
     </div>
   </div>

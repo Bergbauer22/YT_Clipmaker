@@ -37,6 +37,7 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "language": "en",            # en | de
+    "theme": "orange-dark",      # orange-dark | orange-light | green-dark | green-light
     "resolution": 1080,
     "output_dir": str(Path.home() / "Documents" / "Video" / "Clips"),
     "container": "mp4",          # mp4 | dnxhr | prores | audio

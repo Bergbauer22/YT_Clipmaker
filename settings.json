@@ -1,5 +1,6 @@
 {
   "language": "en",
+  "theme": "green-dark",
   "resolution": 1080,
   "output_dir": "C:\\Users\\user\\Documents\\Video\\Clips",
   "container": "mp4",
@@ -13,16 +14,22 @@
   "fav_containers": [],
   "recents": [
     {
-      "id": "tmKKytNk_zU",
-      "title": "Ich muss ihm die Wahrheit sagen...",
-      "duration": 1612,
-      "thumb": "https://i.ytimg.com/vi/tmKKytNk_zU/maxresdefault.jpg"
-    },
-    {
       "id": "3hLHLcFQfSI",
       "title": "Die t\u00f6dliche Happy Ghast Falle... (Minecraft Helden 3)",
       "duration": 2626,
       "thumb": "https://i.ytimg.com/vi/3hLHLcFQfSI/maxresdefault.jpg"
+    },
+    {
+      "id": "jNQXAC9IVRw",
+      "title": "Me at the zoo",
+      "duration": 19,
+      "thumb": "https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg?sqp=-oaymwEmCOADEOgC8quKqQMa8AEB-AG-AoAC8AGKAgwIABABGFUgWShlMA8=&rs=AOn4CLA9eLBatYv9WbkD4BbZ2Im-biSPTw"
+    },
+    {
+      "id": "tmKKytNk_zU",
+      "title": "Ich muss ihm die Wahrheit sagen...",
+      "duration": 1612,
+      "thumb": "https://i.ytimg.com/vi/tmKKytNk_zU/maxresdefault.jpg"
     }
   ]
 }

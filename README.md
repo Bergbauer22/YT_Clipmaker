@@ -13,6 +13,7 @@ no uploads, no ads, no sketchy download sites. Everything stays on your machine.
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-required-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
 [![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](#requirements)
 [![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20DE-6f42c1)](#language)
+[![Themes](https://img.shields.io/badge/themes-4-1bd96a)](#themes)
 
 </div>
 
@@ -43,6 +44,8 @@ actually enjoys working with.
 | 🎬 **Resolve-ready output** | Export straight to DNxHR HQ or ProRes 422 with PCM audio — no more media-pool surprises. |
 | 📋 **Segment queue** | Mark several ranges in one video, then export them all in one go. |
 | 📊 **Live download queue** | Progress, speed and ETA per job, with cancel and *Show in Explorer*. |
+| ↩️ **Undo / redo** | Every in/out placement and segment edit is undoable with <kbd>Ctrl</kbd>+<kbd>Z</kbd> — and redoable with <kbd>Ctrl</kbd>+<kbd>Y</kbd>. |
+| 🎨 **Four colour themes** | Orange or green, each in dark and light. Saved with the rest of your settings. |
 | 🕘 **History** | The last 12 videos with thumbnails — individually removable. |
 | ⌨️ **Keyboard-first** | Every action has a shortcut. Press <kbd>?</kbd> for the full list. |
 | 🌍 **English & German** | Switch in the settings; the choice is saved. |
@@ -135,6 +138,7 @@ alongside the result.
 | <kbd>Shift</kbd>+<kbd>F</kbd> | Show whole video |
 | <kbd>A</kbd> | Save as segment |
 | <kbd>Enter</kbd> | Export clip |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo / redo |
 
 </td></tr>
 </table>
@@ -149,6 +153,7 @@ cache clears.
 | Setting | Default | Notes |
 | --- | --- | --- |
 | `language` | `en` | `en` or `de` |
+| `theme` | `orange-dark` | `orange-dark`, `orange-light`, `green-dark`, `green-light` |
 | `resolution` | `1080` | Falls back to the next available height per video |
 | `container` | `mp4` | `mp4`, `dnxhr`, `prores`, `audio` |
 | `output_dir` | `~/Documents/Video/Clips` | Pick it through the native folder dialog |
@@ -157,6 +162,28 @@ cache clears.
 | `restrict_filenames` | `true` | ASCII-safe names, avoids media-pool issues |
 | `concurrent_fragments` | `4` | Parallel download fragments |
 | `fav_resolutions` / `fav_containers` | `[]` | Starred options, sorted to the top |
+
+### Themes
+
+Four schemes, switchable under **⚙ → Colour theme**:
+
+| Theme | Accent | Surface |
+| --- | --- | --- |
+| **Orange · Dark** *(default)* | `#ff7a35` | near-black |
+| **Orange · Light** | `#d95c0c` | warm white |
+| **Green · Dark** | `#1bd96a` | cool grey |
+| **Green · Light** | `#009f52` | soft mint white |
+
+Every colour in the stylesheet resolves from CSS custom properties on `:root`,
+so adding a fifth theme is one override block in `style.css` plus one entry in
+the `THEMES` array in `app.js`.
+
+### Undo / redo
+
+The editor keeps up to 100 snapshots of the in/out points and the segment list.
+Zoom and playback position are deliberately excluded — undoing a zoom would be
+noise rather than help. Loading a new video starts a fresh stack, and making an
+edit after undoing discards the redo branch, exactly as you would expect.
 
 ### Language
 
