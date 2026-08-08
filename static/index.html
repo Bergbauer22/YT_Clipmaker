@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ClipForge — YouTube Ausschnitte für Resolve</title>
+  <title>YT Clipmaker</title>
   <link rel="stylesheet" href="/static/style.css" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✂️</text></svg>" />
 </head>
@@ -13,20 +13,20 @@
   <div class="brand">
     <span class="brand-mark">✂</span>
     <div>
-      <h1>ClipForge</h1>
-      <p>YouTube-Ausschnitte, schnittfertig</p>
+      <h1>YT Clipmaker</h1>
+      <p data-i18n="app.tagline">YouTube clips, edit-ready</p>
     </div>
   </div>
 
   <form id="url-form" class="url-bar" autocomplete="off">
-    <input id="url-input" type="text" placeholder="YouTube-URL oder Video-ID einfügen …" spellcheck="false" />
-    <button id="load-btn" class="btn btn-primary" type="submit">Laden</button>
+    <input id="url-input" type="text" data-i18n-ph="url.placeholder" spellcheck="false" />
+    <button id="load-btn" class="btn btn-primary" type="submit" data-i18n="btn.load">Load</button>
   </form>
 
   <div class="topbar-actions">
-    <button id="recents-btn" class="btn btn-ghost" title="Zuletzt geladen">Verlauf</button>
-    <button id="help-btn" class="btn btn-ghost" title="Tastenkürzel (?)">?</button>
-    <button id="settings-btn" class="btn btn-ghost" title="Einstellungen (S)">⚙</button>
+    <button id="recents-btn" class="btn btn-ghost" data-i18n="btn.history">History</button>
+    <button id="help-btn" class="btn btn-ghost" data-i18n-title="btn.help">?</button>
+    <button id="settings-btn" class="btn btn-ghost" data-i18n-title="btn.settings">⚙</button>
   </div>
 </header>
 
@@ -39,17 +39,17 @@
       <div id="click-shield" class="click-shield" tabindex="-1"></div>
       <div id="empty-state" class="empty-state">
         <div class="empty-icon">▶</div>
-        <h2>Kein Video geladen</h2>
-        <p>URL oben einfügen und <kbd>Enter</kbd> drücken.</p>
+        <h2 data-i18n="empty.title">No video loaded</h2>
+        <p data-i18n="empty.hint">Paste a URL above and press Enter.</p>
       </div>
       <div id="loop-badge" class="loop-badge hidden">LOOP</div>
     </div>
 
     <!-- Transport -->
     <div class="transport">
-      <button id="play-btn" class="icon-btn icon-btn-lg" title="Play/Pause (Space)">▶</button>
-      <button id="step-back" class="icon-btn" title="1 Frame zurück (←)">◀|</button>
-      <button id="step-fwd" class="icon-btn" title="1 Frame vor (→)">|▶</button>
+      <button id="play-btn" class="icon-btn icon-btn-lg" data-i18n-title="tr.playPause">▶</button>
+      <button id="step-back" class="icon-btn" data-i18n-title="tr.stepBack">◀|</button>
+      <button id="step-fwd" class="icon-btn" data-i18n-title="tr.stepFwd">|▶</button>
 
       <div class="tc-group">
         <span id="tc-current" class="tc tc-main">00:00:00.000</span>
@@ -59,9 +59,9 @@
       </div>
 
       <div class="transport-right">
-        <button id="loop-btn" class="btn btn-ghost btn-sm" title="Auswahl loopen (P)">Loop</button>
+        <button id="loop-btn" class="btn btn-ghost btn-sm" data-i18n="tr.loop" data-i18n-title="tr.loopTitle">Loop</button>
         <label class="inline-field">
-          <span>Tempo</span>
+          <span data-i18n="tr.rate">Speed</span>
           <select id="rate-select">
             <option value="0.25">0.25×</option>
             <option value="0.5">0.5×</option>
@@ -71,7 +71,7 @@
           </select>
         </label>
         <label class="inline-field volume-field">
-          <button id="mute-btn" class="icon-btn" title="Stumm (M)">🔊</button>
+          <button id="mute-btn" class="icon-btn" data-i18n-title="tr.mute">🔊</button>
           <input id="volume" type="range" min="0" max="1" step="0.01" value="0.85" />
         </label>
       </div>
@@ -79,43 +79,70 @@
 
     <!-- Timeline -->
     <div class="timeline-wrap">
+      <div class="timeline-head">
+        <span class="tl-zoom-label" data-i18n="tl.zoom">Zoom</span>
+        <span id="zoom-level" class="chip chip-quiet">1.0×</span>
+        <button id="zoom-out" class="icon-btn icon-btn-sm" data-i18n-title="tl.zoomOut">−</button>
+        <button id="zoom-in" class="icon-btn icon-btn-sm" data-i18n-title="tl.zoomIn">+</button>
+        <button id="zoom-sel" class="btn btn-ghost btn-sm" data-i18n="tl.zoomSel" data-i18n-title="tl.zoomSelTitle">To selection</button>
+        <button id="zoom-fit" class="btn btn-ghost btn-sm" data-i18n="tl.fit" data-i18n-title="tl.fitTitle">Whole video</button>
+        <span class="tl-hint" data-i18n="tl.hint"></span>
+      </div>
+
       <div id="timeline" class="timeline">
         <div class="tl-track"></div>
         <div id="tl-buffer" class="tl-buffer"></div>
         <div id="tl-selection" class="tl-selection"></div>
         <div id="tl-chapters" class="tl-chapters"></div>
         <div id="tl-played" class="tl-played"></div>
-        <div id="handle-in" class="tl-handle tl-handle-in" title="In-Punkt ziehen"><span></span></div>
-        <div id="handle-out" class="tl-handle tl-handle-out" title="Out-Punkt ziehen"><span></span></div>
-        <div id="tl-playhead" class="tl-playhead"></div>
+
+        <div id="handle-in" class="tl-handle tl-handle-in" data-i18n-title="tl.handleIn">
+          <b class="tl-flag" data-i18n="tl.flagIn">IN</b>
+          <i class="tl-stem"></i>
+        </div>
+        <div id="handle-out" class="tl-handle tl-handle-out" data-i18n-title="tl.handleOut">
+          <b class="tl-flag" data-i18n="tl.flagOut">OUT</b>
+          <i class="tl-stem"></i>
+        </div>
+
+        <div id="tl-playhead" class="tl-playhead">
+          <b id="playhead-flag" class="tl-flag tl-flag-play">00:00</b>
+        </div>
         <div id="tl-hover" class="tl-hover hidden"><span id="tl-hover-label">00:00</span></div>
       </div>
+
       <div id="tl-ruler" class="tl-ruler"></div>
+
+      <div id="minimap" class="minimap" title="Overview">
+        <div id="mm-selection" class="mm-selection"></div>
+        <div id="mm-playhead" class="mm-playhead"></div>
+        <div id="mm-window" class="mm-window"></div>
+      </div>
     </div>
 
     <!-- In / Out -->
     <div class="inout">
       <div class="inout-field">
-        <label for="in-input">In-Punkt <kbd>I</kbd></label>
+        <label for="in-input"><span data-i18n="io.in">In point</span> <kbd>I</kbd></label>
         <div class="inout-row">
-          <input id="in-input" class="tc-input" value="00:00:00.000" spellcheck="false" />
-          <button class="icon-btn" data-set="in" title="Auf Playhead setzen (I)">⤓</button>
-          <button class="icon-btn" data-goto="in" title="Zum In-Punkt springen (Shift+I)">⇤</button>
+          <input id="in-input" class="tc-input tc-input-in" value="00:00:00.000" spellcheck="false" />
+          <button class="icon-btn" data-set="in" data-i18n-title="io.setIn">⤓</button>
+          <button class="icon-btn" data-goto="in" data-i18n-title="io.gotoIn">⇤</button>
         </div>
       </div>
 
       <div class="selection-readout">
-        <span class="selection-label">Auswahl</span>
+        <span class="selection-label" data-i18n="io.selection">Selection</span>
         <strong id="selection-duration">00:00.000</strong>
-        <span id="selection-frames" class="chip chip-quiet">0 Frames</span>
+        <span id="selection-frames" class="chip chip-quiet">0 frames</span>
       </div>
 
       <div class="inout-field">
-        <label for="out-input">Out-Punkt <kbd>O</kbd></label>
+        <label for="out-input"><span data-i18n="io.out">Out point</span> <kbd>O</kbd></label>
         <div class="inout-row">
-          <button class="icon-btn" data-goto="out" title="Zum Out-Punkt springen (Shift+O)">⇥</button>
-          <button class="icon-btn" data-set="out" title="Auf Playhead setzen (O)">⤓</button>
-          <input id="out-input" class="tc-input" value="00:00:00.000" spellcheck="false" />
+          <button class="icon-btn" data-goto="out" data-i18n-title="io.gotoOut">⇥</button>
+          <button class="icon-btn" data-set="out" data-i18n-title="io.setOut">⤓</button>
+          <input id="out-input" class="tc-input tc-input-out" value="00:00:00.000" spellcheck="false" />
         </div>
       </div>
     </div>
@@ -128,7 +155,7 @@
         <img id="meta-thumb" class="meta-thumb hidden" alt="" />
         <div class="meta-text">
           <h3 id="meta-title">—</h3>
-          <p id="meta-sub" class="muted">Noch kein Video geladen</p>
+          <p id="meta-sub" class="muted" data-i18n="side.noVideo">No video loaded yet</p>
         </div>
       </div>
       <div id="meta-badges" class="badges"></div>
@@ -136,44 +163,46 @@
 
     <div class="card">
       <div class="card-head">
-        <h3>Export</h3>
-        <button id="cmd-btn" class="btn btn-ghost btn-sm" title="Äquivalenten yt-dlp Befehl kopieren">CLI kopieren</button>
+        <h3 data-i18n="side.export">Export</h3>
+        <button id="cmd-btn" class="btn btn-ghost btn-sm" data-i18n="side.copyCli" data-i18n-title="side.copyCliTitle">Copy CLI</button>
       </div>
 
-      <label class="field">
-        <span>Auflösung</span>
-        <select id="resolution-select"></select>
-      </label>
+      <div class="field">
+        <span data-i18n="side.resolution">Resolution</span>
+        <div class="combo" id="combo-resolution"></div>
+      </div>
 
-      <label class="field">
-        <span>Format</span>
-        <select id="container-select"></select>
-      </label>
+      <div class="field">
+        <span data-i18n="side.format">Format</span>
+        <div class="combo" id="combo-container"></div>
+      </div>
 
       <p id="container-hint" class="hint"></p>
 
       <div class="export-actions">
-        <button id="export-btn" class="btn btn-primary btn-block" disabled>Ausschnitt exportieren <kbd>⏎</kbd></button>
-        <button id="queue-btn" class="btn btn-ghost btn-block" disabled>Als Segment merken <kbd>A</kbd></button>
+        <button id="export-btn" class="btn btn-primary btn-block" disabled>
+          <span data-i18n="side.exportBtn">Export clip</span> <kbd>⏎</kbd>
+        </button>
+        <button id="queue-btn" class="btn btn-ghost btn-block" disabled>
+          <span data-i18n="side.queueBtn">Save as segment</span> <kbd>A</kbd>
+        </button>
       </div>
     </div>
 
     <div class="card" id="segments-card" hidden>
       <div class="card-head">
-        <h3>Segmente <span id="segment-count" class="chip">0</span></h3>
-        <button id="segments-export" class="btn btn-ghost btn-sm">Alle exportieren</button>
+        <h3><span data-i18n="side.segments">Segments</span> <span id="segment-count" class="chip">0</span></h3>
+        <button id="segments-export" class="btn btn-ghost btn-sm" data-i18n="side.exportAll">Export all</button>
       </div>
       <ul id="segments-list" class="segments"></ul>
     </div>
 
     <div class="card jobs-card">
       <div class="card-head">
-        <h3>Downloads</h3>
-        <button id="open-folder" class="btn btn-ghost btn-sm">Ordner öffnen</button>
+        <h3 data-i18n="side.downloads">Downloads</h3>
+        <button id="open-folder" class="btn btn-ghost btn-sm" data-i18n="side.openFolder">Open folder</button>
       </div>
-      <ul id="jobs-list" class="jobs">
-        <li class="empty-row">Noch keine Downloads.</li>
-      </ul>
+      <ul id="jobs-list" class="jobs"></ul>
     </div>
   </aside>
 </main>
@@ -182,12 +211,20 @@
 <div id="settings-modal" class="modal hidden">
   <div class="modal-card">
     <div class="modal-head">
-      <h2>Einstellungen</h2>
+      <h2 data-i18n="set.title">Settings</h2>
       <button class="icon-btn" data-close-modal>✕</button>
     </div>
     <div class="modal-body">
       <label class="field">
-        <span>Standard-Auflösung</span>
+        <span data-i18n="set.language">Language</span>
+        <select id="set-language">
+          <option value="en">English</option>
+          <option value="de">Deutsch</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span data-i18n="set.defaultRes">Default resolution</span>
         <select id="set-resolution">
           <option value="2160">2160p (4K)</option>
           <option value="1440">1440p</option>
@@ -198,60 +235,60 @@
       </label>
 
       <label class="field">
-        <span>Standard-Format</span>
+        <span data-i18n="set.defaultFormat">Default format</span>
         <select id="set-container"></select>
       </label>
 
       <div class="field">
-        <span>Zielordner</span>
+        <span data-i18n="set.output">Output folder</span>
         <div class="folder-row">
           <input id="set-output" type="text" spellcheck="false" />
-          <button id="browse-btn" class="btn btn-ghost btn-sm">Wählen …</button>
+          <button id="browse-btn" class="btn btn-ghost btn-sm" data-i18n="set.browse">Browse …</button>
         </div>
       </div>
 
       <label class="switch-row">
         <input id="set-h264" type="checkbox" />
         <div>
-          <strong>H.264 bevorzugen</strong>
-          <small>Vermeidet VP9/AV1 — DaVinci Resolve mag das deutlich lieber.</small>
+          <strong data-i18n="set.h264">Prefer H.264</strong>
+          <small data-i18n="set.h264sub"></small>
         </div>
       </label>
 
       <label class="switch-row">
         <input id="set-keyframes" type="checkbox" />
         <div>
-          <strong>Keyframes an den Schnittkanten erzwingen</strong>
-          <small>Exakte Start-/Endzeit statt bis zu 10 s Versatz. Etwas langsamer.</small>
+          <strong data-i18n="set.keyframes">Force keyframes at cut points</strong>
+          <small data-i18n="set.keyframesSub"></small>
         </div>
       </label>
 
       <label class="switch-row">
         <input id="set-restrict" type="checkbox" />
         <div>
-          <strong>ASCII-sichere Dateinamen</strong>
-          <small>Keine Umlaute/Sonderzeichen — verhindert Media-Pool-Probleme.</small>
+          <strong data-i18n="set.restrict">ASCII-safe file names</strong>
+          <small data-i18n="set.restrictSub"></small>
         </div>
       </label>
 
       <label class="switch-row">
         <input id="set-frames" type="checkbox" />
         <div>
-          <strong>Framezähler anzeigen</strong>
-          <small>Zeigt zusätzlich zur Zeit die Framenummer an.</small>
+          <strong data-i18n="set.frames">Show frame counter</strong>
+          <small data-i18n="set.framesSub"></small>
         </div>
       </label>
 
       <label class="field">
-        <span>Parallele Fragmente <small id="frag-value" class="muted">4</small></span>
+        <span><span data-i18n="set.fragments">Parallel fragments</span> <small id="frag-value" class="muted">4</small></span>
         <input id="set-fragments" type="range" min="1" max="16" step="1" />
       </label>
 
       <div id="health" class="health"></div>
     </div>
     <div class="modal-foot">
-      <span class="muted small">Wird automatisch in <code>settings.json</code> gespeichert.</span>
-      <button class="btn btn-primary" data-close-modal>Fertig</button>
+      <span class="muted small" data-i18n="set.savedHint"></span>
+      <button class="btn btn-primary" data-close-modal data-i18n="set.done">Done</button>
     </div>
   </div>
 </div>
@@ -260,26 +297,29 @@
 <div id="help-modal" class="modal hidden">
   <div class="modal-card modal-card-wide">
     <div class="modal-head">
-      <h2>Tastenkürzel</h2>
+      <h2 data-i18n="help.title">Keyboard shortcuts</h2>
       <button class="icon-btn" data-close-modal>✕</button>
     </div>
     <div class="modal-body shortcut-grid">
-      <div><kbd>Space</kbd><kbd>K</kbd></div><div>Play / Pause</div>
-      <div><kbd>←</kbd><kbd>→</kbd></div><div>Ein Frame zurück / vor</div>
-      <div><kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd></div><div>1 Sekunde</div>
-      <div><kbd>Ctrl</kbd>+<kbd>←</kbd><kbd>→</kbd></div><div>10 Sekunden</div>
-      <div><kbd>J</kbd><kbd>L</kbd></div><div>5 Sekunden zurück / vor</div>
-      <div><kbd>I</kbd> / <kbd>O</kbd></div><div>In- / Out-Punkt auf Playhead setzen</div>
-      <div><kbd>Shift</kbd>+<kbd>I</kbd> / <kbd>O</kbd></div><div>Zum In- / Out-Punkt springen</div>
-      <div><kbd>X</kbd></div><div>Auswahl zurücksetzen</div>
-      <div><kbd>P</kbd></div><div>Auswahl loopen (Vorschau)</div>
-      <div><kbd>Home</kbd> / <kbd>End</kbd></div><div>Videoanfang / -ende</div>
-      <div><kbd>1</kbd> … <kbd>9</kbd></div><div>Zu 10 % … 90 % springen</div>
-      <div><kbd>M</kbd></div><div>Stumm schalten</div>
-      <div><kbd>+</kbd> / <kbd>−</kbd></div><div>Wiedergabetempo</div>
-      <div><kbd>A</kbd></div><div>Auswahl als Segment merken</div>
-      <div><kbd>Enter</kbd></div><div>Ausschnitt exportieren</div>
-      <div><kbd>S</kbd> / <kbd>?</kbd></div><div>Einstellungen / diese Hilfe</div>
+      <div><kbd>Space</kbd><kbd>K</kbd></div><div data-i18n="help.playPause"></div>
+      <div><kbd>←</kbd><kbd>→</kbd></div><div data-i18n="help.frame"></div>
+      <div><kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd></div><div data-i18n="help.second"></div>
+      <div><kbd>Ctrl</kbd>+<kbd>←</kbd><kbd>→</kbd></div><div data-i18n="help.tenSeconds"></div>
+      <div><kbd>J</kbd><kbd>L</kbd></div><div data-i18n="help.fiveSeconds"></div>
+      <div><kbd>I</kbd> / <kbd>O</kbd></div><div data-i18n="help.setInOut"></div>
+      <div><kbd>Shift</kbd>+<kbd>I</kbd> / <kbd>O</kbd></div><div data-i18n="help.gotoInOut"></div>
+      <div><kbd>X</kbd></div><div data-i18n="help.reset"></div>
+      <div><kbd>P</kbd></div><div data-i18n="help.loop"></div>
+      <div><kbd>Z</kbd> / <kbd>Shift</kbd>+<kbd>Z</kbd></div><div data-i18n="help.zoomIn"></div>
+      <div><kbd>F</kbd></div><div data-i18n="help.zoomSel"></div>
+      <div><kbd>Shift</kbd>+<kbd>F</kbd></div><div data-i18n="help.zoomFit"></div>
+      <div><kbd>Home</kbd> / <kbd>End</kbd></div><div data-i18n="help.homeEnd"></div>
+      <div><kbd>1</kbd> … <kbd>9</kbd></div><div data-i18n="help.percent"></div>
+      <div><kbd>M</kbd></div><div data-i18n="help.mute"></div>
+      <div><kbd>+</kbd> / <kbd>−</kbd></div><div data-i18n="help.rate"></div>
+      <div><kbd>A</kbd></div><div data-i18n="help.segment"></div>
+      <div><kbd>Enter</kbd></div><div data-i18n="help.export"></div>
+      <div><kbd>S</kbd> / <kbd>?</kbd></div><div data-i18n="help.modals"></div>
     </div>
   </div>
 </div>
@@ -288,8 +328,11 @@
 <div id="recents-modal" class="modal hidden">
   <div class="modal-card">
     <div class="modal-head">
-      <h2>Zuletzt geladen</h2>
-      <button class="icon-btn" data-close-modal>✕</button>
+      <h2 data-i18n="rec.title">Recently loaded</h2>
+      <div class="modal-head-actions">
+        <button id="recents-clear" class="btn btn-ghost btn-sm" data-i18n="rec.clear">Clear all</button>
+        <button class="icon-btn" data-close-modal>✕</button>
+      </div>
     </div>
     <div class="modal-body">
       <ul id="recents-list" class="recents"></ul>
@@ -300,6 +343,7 @@
 <div id="toasts" class="toasts"></div>
 
 <script src="https://www.youtube.com/iframe_api"></script>
+<script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

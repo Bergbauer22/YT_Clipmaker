@@ -1,4 +1,4 @@
-/* ClipForge frontend -------------------------------------------------- */
+/* YT Clipmaker frontend ------------------------------------------------ */
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -13,6 +13,7 @@ const state = {
   current: 0,
   inPoint: 0,
   outPoint: 0,
+  view: { start: 0, end: 0 },   // visible slice of the timeline
   loop: false,
   muted: false,
   settings: null,
@@ -50,7 +51,7 @@ function fmtClock(sec) {
   return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-/** Akzeptiert "83", "1:23", "1:23.5", "00:01:23.500", "1m23s" */
+/** Accepts "83", "1:23", "1:23.5", "00:01:23.500", "1m23s" */
 function parseTC(text) {
   if (!text) return null;
   const t = String(text).trim().replace(',', '.');
@@ -68,7 +69,7 @@ function parseTC(text) {
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-/* ------------------------------------------------------------ toasts */
+/* ------------------------------------------------------------ toasts / api */
 
 function toast(msg, kind = '') {
   const el = document.createElement('div');
@@ -93,22 +94,129 @@ async function api(path, options = {}) {
   return data;
 }
 
+/* ------------------------------------------------------------ combo box with favourites */
+
+class Combo {
+  constructor(rootSel, { favKey, onChange }) {
+    this.root = $(rootSel);
+    this.favKey = favKey;
+    this.onChange = onChange;
+    this.options = [];
+    this.value = null;
+
+    this.root.innerHTML = `
+      <button type="button" class="combo-btn">
+        <span class="combo-value"></span>
+        <span class="combo-fav hidden">★</span>
+        <span class="combo-caret">▼</span>
+      </button>
+      <div class="combo-menu hidden"></div>`;
+
+    this.btn = this.root.querySelector('.combo-btn');
+    this.menu = this.root.querySelector('.combo-menu');
+    this.valueEl = this.root.querySelector('.combo-value');
+    this.favEl = this.root.querySelector('.combo-fav');
+
+    this.btn.addEventListener('click', () => this.toggle());
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.root.contains(e.target)) this.close();
+    });
+  }
+
+  get favs() {
+    return (state.settings?.[this.favKey] || []).map(String);
+  }
+
+  toggle() { this.root.classList.contains('open') ? this.close() : this.open(); }
+  open() { this.root.classList.add('open'); this.menu.classList.remove('hidden'); }
+  close() { this.root.classList.remove('open'); this.menu.classList.add('hidden'); }
+
+  setOptions(options, keepValue = true) {
+    this.options = options;
+    if (!keepValue || !options.some((o) => String(o.value) === String(this.value))) {
+      this.value = options[0]?.value ?? null;
+    }
+    this.render();
+  }
+
+  setValue(value, notify = false) {
+    this.value = value;
+    this.render();
+    if (notify) this.onChange?.(value);
+  }
+
+  toggleFav(value) {
+    const favs = this.favs;
+    const idx = favs.indexOf(String(value));
+    idx >= 0 ? favs.splice(idx, 1) : favs.push(String(value));
+    const stored = this.favKey === 'fav_resolutions' ? favs.map(Number) : favs;
+    saveSettings({ [this.favKey]: stored }, true);
+    this.render();
+  }
+
+  render() {
+    const favs = this.favs;
+    const isFav = (o) => favs.includes(String(o.value));
+    const current = this.options.find((o) => String(o.value) === String(this.value));
+
+    this.valueEl.textContent = current?.label ?? '—';
+    this.favEl.classList.toggle('hidden', !current || !isFav(current));
+
+    const starred = this.options.filter(isFav);
+    const rest = this.options.filter((o) => !isFav(o));
+    this.menu.innerHTML = '';
+
+    const addGroup = (labelKey, items) => {
+      if (!items.length) return;
+      if (starred.length && rest.length) {
+        const g = document.createElement('div');
+        g.className = 'combo-group';
+        g.textContent = t(labelKey);
+        this.menu.appendChild(g);
+      }
+      for (const opt of items) this.menu.appendChild(this.renderItem(opt, isFav(opt)));
+    };
+
+    addGroup('combo.favs', starred);
+    if (starred.length && rest.length) {
+      const sep = document.createElement('div');
+      sep.className = 'combo-sep';
+      this.menu.appendChild(sep);
+    }
+    addGroup('combo.others', rest);
+  }
+
+  renderItem(opt, fav) {
+    const row = document.createElement('div');
+    row.className = 'combo-item' + (String(opt.value) === String(this.value) ? ' selected' : '');
+    row.innerHTML = `<span class="combo-label"></span>
+      <button class="combo-star${fav ? ' is-fav' : ''}" title="${fav ? t('combo.unstar') : t('combo.star')}">${fav ? '★' : '☆'}</button>`;
+    row.querySelector('.combo-label').textContent = opt.label;
+
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('.combo-star')) return;
+      this.setValue(opt.value, true);
+      this.close();
+    });
+    row.querySelector('.combo-star').addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleFav(opt.value);
+    });
+    return row;
+  }
+}
+
+let comboRes, comboFmt;
+
 /* ------------------------------------------------------------ settings */
 
 async function loadSettings() {
   const s = await api('/api/settings');
   state.settings = s;
   state.containers = s.containers;
+  setLang(s.language || 'en');
 
-  // Format-Dropdowns füllen
-  for (const sel of [$('#container-select'), $('#set-container')]) {
-    sel.innerHTML = '';
-    for (const [value, label] of Object.entries(s.containers)) {
-      sel.appendChild(new Option(label, value));
-    }
-  }
-  $('#container-select').value = s.container;
-  $('#set-container').value = s.container;
+  $('#set-language').value = s.language || 'en';
   $('#set-resolution').value = String(s.resolution);
   $('#set-output').value = s.output_dir;
   $('#set-h264').checked = s.prefer_h264;
@@ -119,43 +227,46 @@ async function loadSettings() {
   $('#frag-value').textContent = s.concurrent_fragments;
   $('#volume').value = s.volume;
 
+  const defaults = $('#set-container');
+  defaults.innerHTML = '';
+  for (const key of Object.keys(s.containers)) defaults.appendChild(new Option(containerLabel(key), key));
+  defaults.value = s.container;
+
+  comboFmt.setOptions(Object.keys(s.containers).map((k) => ({ value: k, label: containerLabel(k) })), false);
+  comboFmt.setValue(s.container);
   fillResolutions(state.video?.heights);
   updateContainerHint();
+}
+
+function containerLabel(key) {
+  const localized = t(`fmt.${key}`);
+  return localized === `fmt.${key}` ? (state.containers[key] || key) : localized;
 }
 
 let saveTimer = null;
 function saveSettings(patch, immediate = false) {
   Object.assign(state.settings, patch);
-  clearTimeout(saveTimer);
   const run = () => api('/api/settings', { method: 'POST', body: JSON.stringify(patch) }).catch(() => {});
-  immediate ? run() : (saveTimer = setTimeout(run, 400));
+  if (immediate) return run();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(run, 400);
 }
 
 function fillResolutions(heights) {
-  const sel = $('#resolution-select');
-  const wanted = Number(sel.value) || state.settings?.resolution || 1080;
+  const wanted = Number(comboRes.value) || state.settings?.resolution || 1080;
   const list = heights?.length ? heights : [2160, 1440, 1080, 720, 480, 360];
-  sel.innerHTML = '';
-  for (const h of list) {
-    const label = h >= 2160 ? `${h}p (4K)` : h >= 1440 ? `${h}p (2K)` : `${h}p`;
-    sel.appendChild(new Option(label, h));
-  }
-  // Nächstbeste verfügbare Höhe wählen
+  comboRes.setOptions(list.map((h) => ({
+    value: h,
+    label: h >= 2160 ? `${h}p (4K)` : h >= 1440 ? `${h}p (2K)` : `${h}p`,
+  })), false);
+
   const pick = list.includes(wanted) ? wanted : list.find((h) => h <= wanted) ?? list[list.length - 1];
-  sel.value = String(pick);
-  if (heights?.length && pick !== wanted) {
-    toast(`${wanted}p nicht verfügbar — ${pick}p gewählt.`);
-  }
+  comboRes.setValue(pick);
+  if (heights?.length && pick !== wanted) toast(t('toast.resFallback', { wanted, pick }));
 }
 
 function updateContainerHint() {
-  const hints = {
-    mp4: 'Direkt aus YouTube gemuxt. Kleinste Datei, schnellste Variante.',
-    dnxhr: 'Wird nach dem Download transkodiert. Beste Wahl für Resolve auf Windows — flüssiges Scrubbing, sicherer Ton.',
-    prores: 'Wird nach dem Download transkodiert. Sinnvoll, wenn dein Projekt ohnehin ProRes ist.',
-    audio: 'Nur die Tonspur als M4A.',
-  };
-  $('#container-hint').textContent = hints[$('#container-select').value] || '';
+  $('#container-hint').textContent = t(`hint.${comboFmt.value}`);
 }
 
 /* ------------------------------------------------------------ YouTube player */
@@ -169,11 +280,8 @@ window.onYouTubeIframeAPIReady = () => {
 
 function createPlayer(videoId) {
   if (!ytApiReady) return pendingLoads.push(() => createPlayer(videoId));
+  if (state.player) return state.player.loadVideoById(videoId);
 
-  if (state.player) {
-    state.player.loadVideoById(videoId);
-    return;
-  }
   state.player = new YT.Player('player', {
     videoId,
     playerVars: {
@@ -190,7 +298,7 @@ function createPlayer(videoId) {
         state.playing = e.data === YT.PlayerState.PLAYING;
         $('#play-btn').textContent = state.playing ? '❚❚' : '▶';
       },
-      onError: () => toast('Das Video lässt sich nicht einbetten. Download kann trotzdem funktionieren.', 'error'),
+      onError: () => toast(t('toast.embedError'), 'error'),
     },
   });
 }
@@ -200,7 +308,7 @@ function createPlayer(videoId) {
 async function loadVideo(url) {
   const btn = $('#load-btn');
   btn.disabled = true;
-  btn.textContent = 'Lade …';
+  btn.textContent = t('btn.loading');
   try {
     const info = await api('/api/info', { method: 'POST', body: JSON.stringify({ url }) });
     state.video = info;
@@ -209,6 +317,7 @@ async function loadVideo(url) {
     state.current = 0;
     state.inPoint = 0;
     state.outPoint = info.duration;
+    state.view = { start: 0, end: info.duration };
 
     $('#empty-state').classList.add('hidden');
     $('#meta-title').textContent = info.title;
@@ -217,34 +326,44 @@ async function loadVideo(url) {
       $('#meta-thumb').src = info.thumbnail;
       $('#meta-thumb').classList.remove('hidden');
     }
-    $('#meta-badges').innerHTML = [
-      `<span class="chip chip-quiet">${fmtClock(info.duration)}</span>`,
-      `<span class="chip chip-quiet">${info.fps} fps</span>`,
-      `<span class="chip chip-quiet">max ${info.heights[0] || '?'}p</span>`,
-      info.chapters.length ? `<span class="chip chip-quiet">${info.chapters.length} Kapitel</span>` : '',
-    ].join('');
-
+    renderBadges();
     fillResolutions(info.heights);
     createPlayer(info.id);
     renderChapters();
-    renderRuler();
     syncInOutUI();
     $('#export-btn').disabled = false;
     $('#queue-btn').disabled = false;
     $('#url-input').blur();
+    state.settings.recents = [
+      { id: info.id, title: info.title, duration: info.duration, thumb: info.thumbnail },
+      ...(state.settings.recents || []).filter((r) => r.id !== info.id),
+    ].slice(0, 12);
   } catch (err) {
     toast(err.message, 'error');
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Laden';
+    btn.textContent = t('btn.load');
   }
+}
+
+function renderBadges() {
+  const info = state.video;
+  if (!info) return;
+  $('#meta-badges').innerHTML = [
+    `<span class="chip chip-quiet">${fmtClock(info.duration)}</span>`,
+    `<span class="chip chip-quiet">${info.fps} fps</span>`,
+    `<span class="chip chip-quiet">max ${info.heights[0] || '?'}p</span>`,
+    info.chapters.length
+      ? `<span class="chip chip-quiet">${t('side.chapters', { n: info.chapters.length })}</span>`
+      : '',
+  ].join('');
 }
 
 /* ------------------------------------------------------------ playback */
 
-function seek(t, allowAhead = true) {
+function seek(t2, allowAhead = true) {
   if (!state.ready) return;
-  const target = clamp(t, 0, state.duration);
+  const target = clamp(t2, 0, state.duration);
   state.player.seekTo(target, allowAhead);
   state.current = target;
   renderPlayhead();
@@ -261,56 +380,104 @@ function stepFrames(n) {
   seek(state.current + n / state.fps);
 }
 
-function nudge(seconds) {
-  seek(state.current + seconds);
-}
+const nudge = (seconds) => seek(state.current + seconds);
 
 function tick() {
   if (state.ready && state.player.getCurrentTime) {
     state.current = state.player.getCurrentTime() || 0;
-    if (state.loop && state.playing && state.current >= state.outPoint - 0.03) {
-      seek(state.inPoint);
+    if (state.loop && state.playing && state.current >= state.outPoint - 0.03) seek(state.inPoint);
+
+    // keep the playhead inside the visible slice while playing
+    if (state.playing && (state.current < state.view.start || state.current > state.view.end)) {
+      const span = viewSpan();
+      setView(state.current - span * 0.25, state.current + span * 0.75);
     }
     renderPlayhead();
   }
   requestAnimationFrame(tick);
 }
 
+/* ------------------------------------------------------------ view / zoom */
+
+const viewSpan = () => Math.max(0.001, state.view.end - state.view.start);
+const tToPct = (t2) => ((t2 - state.view.start) / viewSpan()) * 100;
+const pctToT = (p) => state.view.start + (p / 100) * viewSpan();
+const minSpan = () => Math.min(state.duration || 1, Math.max(0.25, 10 / state.fps));
+
+function setView(start, end) {
+  const dur = state.duration || 1;
+  const span = clamp(end - start, minSpan(), dur);
+  const s = clamp(start, 0, Math.max(0, dur - span));
+  state.view = { start: s, end: s + span };
+  renderTimeline();
+}
+
+function zoomAt(factor, anchor) {
+  const span = viewSpan();
+  const newSpan = clamp(span / factor, minSpan(), state.duration || 1);
+  const frac = clamp((anchor - state.view.start) / span, 0, 1);
+  setView(anchor - frac * newSpan, anchor - frac * newSpan + newSpan);
+}
+
+function zoomToSelection() {
+  if (!state.duration) return;
+  const pad = Math.max((state.outPoint - state.inPoint) * 0.12, 0.3);
+  setView(state.inPoint - pad, state.outPoint + pad);
+}
+
+const fitAll = () => setView(0, state.duration || 1);
+
 /* ------------------------------------------------------------ rendering */
 
-const pct = (t) => (state.duration ? clamp((t / state.duration) * 100, 0, 100) : 0);
-
 function renderPlayhead() {
-  $('#tl-playhead').style.left = pct(state.current) + '%';
-  $('#tl-played').style.width = pct(state.current) + '%';
+  const p = tToPct(state.current);
+  const head = $('#tl-playhead');
+  const visible = p >= -1 && p <= 101;
+  head.classList.toggle('hidden', !visible);
+  if (visible) {
+    head.style.left = p + '%';
+    $('#playhead-flag').textContent = fmtTC(state.current, false);
+  }
+
+  const played = clamp(tToPct(state.current), 0, 100);
+  $('#tl-played').style.width = played + '%';
   $('#tc-current').textContent = fmtTC(state.current);
   $('#tc-frame').textContent = 'F ' + Math.round(state.current * state.fps);
   $('#tc-frame').classList.toggle('hidden', !state.settings?.show_frames);
+  $('#mm-playhead').style.left = (state.duration ? (state.current / state.duration) * 100 : 0) + '%';
 
   if (state.ready && state.player.getVideoLoadedFraction) {
-    $('#tl-buffer').style.width = (state.player.getVideoLoadedFraction() * 100) + '%';
+    const frac = state.player.getVideoLoadedFraction();
+    $('#tl-buffer').style.width = clamp(tToPct(frac * state.duration), 0, 100) + '%';
   }
 }
 
-function syncInOutUI() {
-  state.inPoint = clamp(state.inPoint, 0, state.duration);
-  state.outPoint = clamp(state.outPoint, 0, state.duration);
-  if (state.outPoint <= state.inPoint) state.outPoint = Math.min(state.duration, state.inPoint + 1 / state.fps);
+function renderTimeline() {
+  const a = tToPct(state.inPoint);
+  const b = tToPct(state.outPoint);
+  const left = clamp(a, 0, 100);
+  const right = clamp(b, 0, 100);
+  const sel = $('#tl-selection');
+  sel.style.left = left + '%';
+  sel.style.width = Math.max(0, right - left) + '%';
+  sel.style.borderLeftWidth = a >= 0 ? '2px' : '0';
+  sel.style.borderRightWidth = b <= 100 ? '2px' : '0';
 
-  const a = pct(state.inPoint);
-  const b = pct(state.outPoint);
-  $('#tl-selection').style.left = a + '%';
-  $('#tl-selection').style.width = (b - a) + '%';
-  $('#handle-in').style.left = a + '%';
-  $('#handle-out').style.left = b + '%';
+  const hIn = $('#handle-in');
+  const hOut = $('#handle-out');
+  hIn.style.left = a + '%';
+  hOut.style.left = b + '%';
+  hIn.classList.toggle('off-view', a < 0 || a > 100);
+  hOut.classList.toggle('off-view', b < 0 || b > 100);
 
-  if (document.activeElement !== $('#in-input')) $('#in-input').value = fmtTC(state.inPoint);
-  if (document.activeElement !== $('#out-input')) $('#out-input').value = fmtTC(state.outPoint);
+  renderChapters();
+  renderRuler();
+  renderMinimap();
+  renderPlayhead();
 
-  const dur = Math.max(0, state.outPoint - state.inPoint);
-  $('#selection-duration').textContent = fmtShort(dur);
-  $('#selection-frames').textContent = Math.round(dur * state.fps) + ' Frames';
-  $('#tc-duration').textContent = fmtTC(state.duration);
+  const zoom = (state.duration || 1) / viewSpan();
+  $('#zoom-level').textContent = zoom.toFixed(1) + '×';
+  $('#zoom-out').disabled = zoom <= 1.001;
 }
 
 function renderChapters() {
@@ -318,54 +485,94 @@ function renderChapters() {
   box.innerHTML = '';
   for (const ch of state.video?.chapters || []) {
     if (!ch.start) continue;
+    const p = tToPct(ch.start);
+    if (p < 0 || p > 100) continue;
     const i = document.createElement('i');
-    i.style.left = pct(ch.start) + '%';
+    i.style.left = p + '%';
     i.title = ch.title;
     box.appendChild(i);
   }
+}
+
+function niceStep(span) {
+  const steps = [0.04, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+  const ideal = span / 7;
+  return steps.find((s) => s >= ideal) ?? 3600;
 }
 
 function renderRuler() {
   const ruler = $('#tl-ruler');
   ruler.innerHTML = '';
   if (!state.duration) return;
-  const steps = 8;
-  for (let i = 0; i <= steps; i++) {
-    const t = (state.duration / steps) * i;
+
+  const span = viewSpan();
+  const step = niceStep(span);
+  const first = Math.ceil(state.view.start / step) * step;
+
+  for (let time = first; time <= state.view.end + 1e-6; time += step) {
+    const p = tToPct(time);
+    if (p < -0.5 || p > 100.5) continue;
     const el = document.createElement('i');
-    el.style.left = (i / steps) * 100 + '%';
-    el.textContent = fmtClock(t);
-    if (i === 0) el.style.transform = 'translateX(0)';
-    if (i === steps) el.style.transform = 'translateX(-100%)';
+    el.style.left = clamp(p, 0, 100) + '%';
+    el.textContent = step < 1 ? fmtTC(time).slice(3) : fmtClock(time);
+    if (p < 4) el.style.transform = 'translateX(0)';
+    if (p > 96) el.style.transform = 'translateX(-100%)';
     ruler.appendChild(el);
   }
+}
+
+function renderMinimap() {
+  const dur = state.duration || 1;
+  const toPct = (v) => clamp((v / dur) * 100, 0, 100);
+  $('#mm-selection').style.left = toPct(state.inPoint) + '%';
+  $('#mm-selection').style.width = Math.max(0.4, toPct(state.outPoint) - toPct(state.inPoint)) + '%';
+  $('#mm-window').style.left = toPct(state.view.start) + '%';
+  $('#mm-window').style.width = Math.max(1, toPct(state.view.end) - toPct(state.view.start)) + '%';
+}
+
+function syncInOutUI() {
+  state.inPoint = clamp(state.inPoint, 0, state.duration);
+  state.outPoint = clamp(state.outPoint, 0, state.duration);
+  if (state.outPoint <= state.inPoint) {
+    state.outPoint = Math.min(state.duration, state.inPoint + 1 / state.fps);
+  }
+
+  if (document.activeElement !== $('#in-input')) $('#in-input').value = fmtTC(state.inPoint);
+  if (document.activeElement !== $('#out-input')) $('#out-input').value = fmtTC(state.outPoint);
+
+  const dur = Math.max(0, state.outPoint - state.inPoint);
+  $('#selection-duration').textContent = fmtShort(dur);
+  $('#selection-frames').textContent = t('io.frames', { n: Math.round(dur * state.fps) });
+  $('#tc-duration').textContent = fmtTC(state.duration);
+  renderTimeline();
 }
 
 /* ------------------------------------------------------------ timeline interaction */
 
 const timeline = $('#timeline');
 
-function timeFromEvent(e) {
-  const rect = timeline.getBoundingClientRect();
-  return clamp((e.clientX - rect.left) / rect.width, 0, 1) * state.duration;
+function timeFromEvent(e, el = timeline) {
+  const rect = el.getBoundingClientRect();
+  const frac = clamp((e.clientX - rect.left) / rect.width, 0, 1);
+  return el === timeline ? pctToT(frac * 100) : frac * state.duration;
 }
 
 timeline.addEventListener('pointerdown', (e) => {
   if (!state.duration) return;
-  const target = e.target.closest('.tl-handle');
-  state.dragging = target ? (target.id === 'handle-in' ? 'in' : 'out') : 'playhead';
-  if (target) target.classList.add('dragging');
+  const handle = e.target.closest('.tl-handle');
+  state.dragging = handle ? (handle.id === 'handle-in' ? 'in' : 'out') : 'playhead';
+  if (handle) handle.classList.add('dragging');
   timeline.setPointerCapture(e.pointerId);
   handleDrag(e);
 });
 
 timeline.addEventListener('pointermove', (e) => {
-  const t = timeFromEvent(e);
-  const hover = $('#tl-hover');
   if (state.duration) {
+    const t2 = timeFromEvent(e);
+    const hover = $('#tl-hover');
     hover.classList.remove('hidden');
-    hover.style.left = pct(t) + '%';
-    $('#tl-hover-label').textContent = fmtClock(t);
+    hover.style.left = clamp(tToPct(t2), 0, 100) + '%';
+    $('#tl-hover-label').textContent = viewSpan() < 20 ? fmtTC(t2).slice(3) : fmtClock(t2);
   }
   if (state.dragging) handleDrag(e);
 });
@@ -379,29 +586,72 @@ timeline.addEventListener('pointerup', (e) => {
 });
 
 function handleDrag(e) {
-  const t = timeFromEvent(e);
+  const t2 = timeFromEvent(e);
   if (state.dragging === 'in') {
-    state.inPoint = Math.min(t, state.outPoint - 1 / state.fps);
+    state.inPoint = Math.min(t2, state.outPoint - 1 / state.fps);
     seek(state.inPoint);
   } else if (state.dragging === 'out') {
-    state.outPoint = Math.max(t, state.inPoint + 1 / state.fps);
+    state.outPoint = Math.max(t2, state.inPoint + 1 / state.fps);
     seek(state.outPoint);
   } else {
-    seek(t);
+    seek(t2);
   }
   syncInOutUI();
 }
 
+timeline.addEventListener('wheel', (e) => {
+  if (!state.duration) return;
+  e.preventDefault();
+  if (e.shiftKey) {
+    const delta = (e.deltaY / 400) * viewSpan();
+    setView(state.view.start + delta, state.view.end + delta);
+  } else {
+    zoomAt(e.deltaY < 0 ? 1.3 : 1 / 1.3, timeFromEvent(e));
+  }
+}, { passive: false });
+
+/* --- minimap panning --- */
+const minimap = $('#minimap');
+let mmDrag = null;
+
+minimap.addEventListener('pointerdown', (e) => {
+  if (!state.duration) return;
+  if (!e.target.closest('.mm-window')) {
+    const center = timeFromEvent(e, minimap);
+    const span = viewSpan();
+    setView(center - span / 2, center + span / 2);
+  }
+  mmDrag = { x: e.clientX, start: state.view.start, end: state.view.end };
+  minimap.setPointerCapture(e.pointerId);
+});
+
+minimap.addEventListener('pointermove', (e) => {
+  if (!mmDrag) return;
+  const rect = minimap.getBoundingClientRect();
+  const delta = ((e.clientX - mmDrag.x) / rect.width) * state.duration;
+  setView(mmDrag.start + delta, mmDrag.end + delta);
+});
+
+minimap.addEventListener('pointerup', (e) => {
+  mmDrag = null;
+  minimap.releasePointerCapture(e.pointerId);
+});
+
+$('#zoom-in').addEventListener('click', () => zoomAt(1.6, state.current));
+$('#zoom-out').addEventListener('click', () => zoomAt(1 / 1.6, state.current));
+$('#zoom-sel').addEventListener('click', zoomToSelection);
+$('#zoom-fit').addEventListener('click', fitAll);
+
 /* ------------------------------------------------------------ in/out controls */
 
-function setIn(t = state.current) {
-  state.inPoint = clamp(t, 0, state.duration);
+function setIn(t2 = state.current) {
+  state.inPoint = clamp(t2, 0, state.duration);
   if (state.outPoint <= state.inPoint) state.outPoint = state.duration;
   syncInOutUI();
 }
 
-function setOut(t = state.current) {
-  state.outPoint = clamp(t, 0, state.duration);
+function setOut(t2 = state.current) {
+  state.outPoint = clamp(t2, 0, state.duration);
   if (state.inPoint >= state.outPoint) state.inPoint = 0;
   syncInOutUI();
 }
@@ -416,12 +666,8 @@ $$('[data-goto]').forEach((btn) =>
 for (const [id, setter] of [['#in-input', setIn], ['#out-input', setOut]]) {
   const input = $(id);
   input.addEventListener('change', () => {
-    const t = parseTC(input.value);
-    if (t === null) {
-      toast('Timecode nicht lesbar. Beispiele: 90 · 1:30 · 00:01:30.500', 'error');
-    } else {
-      setter(t);
-    }
+    const parsed = parseTC(input.value);
+    parsed === null ? toast(t('toast.badTimecode'), 'error') : setter(parsed);
     syncInOutUI();
   });
   input.addEventListener('keydown', (e) => {
@@ -437,15 +683,15 @@ function currentExportSpec() {
     start: +state.inPoint.toFixed(3),
     end: +state.outPoint.toFixed(3),
     title: state.video.title,
-    resolution: Number($('#resolution-select').value),
-    container: $('#container-select').value,
+    resolution: Number(comboRes.value),
+    container: comboFmt.value,
   };
 }
 
 async function exportClip(spec) {
   try {
     await api('/api/jobs', { method: 'POST', body: JSON.stringify(spec) });
-    toast('Export gestartet.', 'ok');
+    toast(t('toast.exportStarted'), 'ok');
     refreshJobs();
   } catch (err) {
     toast(err.message, 'error');
@@ -453,18 +699,17 @@ async function exportClip(spec) {
 }
 
 $('#export-btn').addEventListener('click', () => {
-  if (!state.video) return;
-  exportClip(currentExportSpec());
+  if (state.video) exportClip(currentExportSpec());
 });
 
 /* ------------------------------------------------------------ segments */
 
 function addSegment() {
   if (!state.video) return;
-  if (state.outPoint - state.inPoint < 0.05) return toast('Auswahl ist zu kurz.', 'error');
+  if (state.outPoint - state.inPoint < 0.05) return toast(t('toast.segmentShort'), 'error');
   state.segments.push({ ...currentExportSpec(), id: Math.random().toString(36).slice(2, 8) });
   renderSegments();
-  toast('Segment gemerkt.');
+  toast(t('toast.segmentSaved'));
 }
 
 function renderSegments() {
@@ -480,8 +725,8 @@ function renderSegments() {
     li.innerHTML = `
       <span class="segment-tc">${fmtTC(seg.start, false)} → ${fmtTC(seg.end, false)}</span>
       <span class="segment-dur">${fmtShort(seg.end - seg.start)}</span>
-      <button class="icon-btn" data-act="load" title="Auswahl laden">↺</button>
-      <button class="icon-btn" data-act="del" title="Entfernen">✕</button>`;
+      <button class="icon-btn icon-btn-sm" data-act="load" title="${t('side.segLoad')}">↺</button>
+      <button class="icon-btn icon-btn-sm" data-act="del" title="${t('side.segDel')}">✕</button>`;
     li.querySelector('[data-act=load]').onclick = () => {
       state.inPoint = seg.start;
       state.outPoint = seg.end;
@@ -509,59 +754,64 @@ $('#segments-export').addEventListener('click', async () => {
 /* ------------------------------------------------------------ jobs */
 
 let jobTimer = null;
+let lastJobs = [];
 
 async function refreshJobs() {
-  let jobs = [];
   try {
-    ({ jobs } = await api('/api/jobs'));
+    ({ jobs: lastJobs } = await api('/api/jobs'));
   } catch { return; }
+  renderJobs();
 
-  const list = $('#jobs-list');
-  if (!jobs.length) {
-    list.innerHTML = '<li class="empty-row">Noch keine Downloads.</li>';
-  } else {
-    list.innerHTML = '';
-    for (const job of jobs) {
-      const li = document.createElement('li');
-      li.className = 'job';
-      const active = job.status === 'downloading' || job.status === 'converting';
-      li.innerHTML = `
-        <div class="job-top">
-          <span class="job-title" title="${escapeHtml(job.title)}">${escapeHtml(job.title)}</span>
-          <span class="job-status ${job.status}">${job.phase}</span>
-        </div>
-        <div class="job-bar"><i style="width:${job.progress}%"></i></div>
-        <div class="job-meta">
-          <span>${fmtClock(job.start)} → ${fmtClock(job.end)} · ${job.resolution}p</span>
-          <span>${active ? `${job.progress.toFixed(0)}% ${job.speed} ${job.eta ? '· ' + job.eta : ''}` : ''}</span>
-        </div>
-        ${job.error ? `<div class="job-error">${escapeHtml(job.error)}</div>` : ''}
-        <div class="job-actions"></div>`;
-
-      const actions = li.querySelector('.job-actions');
-      if (active || job.status === 'queued') {
-        actions.appendChild(makeBtn('Abbrechen', () =>
-          api(`/api/jobs/${job.id}/cancel`, { method: 'POST' }).then(refreshJobs)));
-      }
-      if (job.status === 'done' && job.file) {
-        actions.appendChild(makeBtn('Im Explorer zeigen', () =>
-          api('/api/reveal', { method: 'POST', body: JSON.stringify({ path: job.file }) })));
-        actions.appendChild(makeBtn('Pfad kopieren', () => {
-          navigator.clipboard.writeText(job.file);
-          toast('Pfad kopiert — in Resolve einfach ins Media Pool ziehen.', 'ok');
-        }));
-      }
-      if (!active) {
-        actions.appendChild(makeBtn('✕', () =>
-          api(`/api/jobs/${job.id}`, { method: 'DELETE' }).then(refreshJobs)));
-      }
-      list.appendChild(li);
-    }
-  }
-
-  const anyActive = jobs.some((j) => ['downloading', 'converting', 'queued'].includes(j.status));
+  const anyActive = lastJobs.some((j) => ['downloading', 'converting', 'queued'].includes(j.status));
   clearTimeout(jobTimer);
   if (anyActive) jobTimer = setTimeout(refreshJobs, 600);
+}
+
+function renderJobs() {
+  const list = $('#jobs-list');
+  if (!lastJobs.length) {
+    list.innerHTML = `<li class="empty-row">${t('side.noDownloads')}</li>`;
+    return;
+  }
+  list.innerHTML = '';
+
+  for (const job of lastJobs) {
+    const li = document.createElement('li');
+    li.className = 'job';
+    const active = job.status === 'downloading' || job.status === 'converting';
+    li.innerHTML = `
+      <div class="job-top">
+        <span class="job-title" title="${escapeHtml(job.title)}">${escapeHtml(job.title)}</span>
+        <span class="job-status ${job.status}">${t('job.' + job.phase_key)}</span>
+      </div>
+      <div class="job-bar"><i style="width:${job.progress}%"></i></div>
+      <div class="job-meta">
+        <span>${fmtClock(job.start)} → ${fmtClock(job.end)} · ${job.resolution}p</span>
+        <span>${active ? `${job.progress.toFixed(0)}% ${job.speed} ${job.eta ? '· ' + job.eta : ''}` : ''}</span>
+      </div>
+      ${job.error ? `<div class="job-error">${escapeHtml(job.error)}</div>` : ''}
+      <div class="job-actions"></div>`;
+
+    const actions = li.querySelector('.job-actions');
+    if (active || job.status === 'queued') {
+      actions.appendChild(makeBtn(t('job.cancel'), () =>
+        api(`/api/jobs/${job.id}/cancel`, { method: 'POST' }).then(refreshJobs)));
+    }
+    if (job.status === 'done' && job.file) {
+      actions.appendChild(makeBtn(t('job.reveal'), () =>
+        api('/api/reveal', { method: 'POST', body: JSON.stringify({ path: job.file }) })));
+      actions.appendChild(makeBtn(t('job.copyPath'), () => {
+        navigator.clipboard.writeText(job.file);
+        toast(t('toast.pathCopied'), 'ok');
+      }));
+    }
+    if (!active) {
+      const del = makeBtn('✕', () => api(`/api/jobs/${job.id}`, { method: 'DELETE' }).then(refreshJobs));
+      del.title = t('job.remove');
+      actions.appendChild(del);
+    }
+    list.appendChild(li);
+  }
 }
 
 function makeBtn(label, onClick) {
@@ -580,9 +830,9 @@ function escapeHtml(s) {
 /* ------------------------------------------------------------ CLI export */
 
 $('#cmd-btn').addEventListener('click', () => {
-  if (!state.video) return toast('Erst ein Video laden.', 'error');
+  if (!state.video) return toast(t('toast.loadFirst'), 'error');
   const s = state.settings;
-  const h = $('#resolution-select').value;
+  const h = comboRes.value;
   const cmd = [
     'yt-dlp',
     `--download-sections "*${fmtTC(state.inPoint)}-${fmtTC(state.outPoint)}"`,
@@ -593,7 +843,7 @@ $('#cmd-btn').addEventListener('click', () => {
     `"${state.video.url}"`,
   ].filter(Boolean).join(' ');
   navigator.clipboard.writeText(cmd);
-  toast('yt-dlp Befehl in der Zwischenablage.', 'ok');
+  toast(t('toast.cliCopied'), 'ok');
 });
 
 /* ------------------------------------------------------------ transport UI */
@@ -608,18 +858,16 @@ $('#click-shield').addEventListener('dblclick', () => {
 });
 
 $('#rate-select').addEventListener('change', (e) => {
-  state.ready && state.player.setPlaybackRate(Number(e.target.value));
+  if (state.ready) state.player.setPlaybackRate(Number(e.target.value));
 });
 
 $('#volume').addEventListener('input', (e) => {
   const v = Number(e.target.value);
   state.muted = false;
   $('#mute-btn').textContent = v === 0 ? '🔇' : '🔊';
-  state.ready && state.player.setVolume(v * 100);
+  if (state.ready) state.player.setVolume(v * 100);
   saveSettings({ volume: v });
 });
-
-$('#mute-btn').addEventListener('click', toggleMute);
 
 function toggleMute() {
   if (!state.ready) return;
@@ -627,8 +875,7 @@ function toggleMute() {
   state.muted ? state.player.mute() : state.player.unMute();
   $('#mute-btn').textContent = state.muted ? '🔇' : '🔊';
 }
-
-$('#loop-btn').addEventListener('click', toggleLoop);
+$('#mute-btn').addEventListener('click', toggleMute);
 
 function toggleLoop() {
   state.loop = !state.loop;
@@ -639,6 +886,7 @@ function toggleLoop() {
     state.player?.playVideo();
   }
 }
+$('#loop-btn').addEventListener('click', toggleLoop);
 
 function changeRate(dir) {
   const sel = $('#rate-select');
@@ -646,13 +894,13 @@ function changeRate(dir) {
   const idx = clamp(rates.indexOf(Number(sel.value)) + dir, 0, rates.length - 1);
   sel.value = String(rates[idx]);
   sel.dispatchEvent(new Event('change'));
-  toast(`Tempo ${rates[idx]}×`);
+  toast(t('toast.rate', { rate: rates[idx] }));
 }
 
 /* ------------------------------------------------------------ modals */
 
-function openModal(id) { $(id).classList.remove('hidden'); }
-function closeModals() { $$('.modal').forEach((m) => m.classList.add('hidden')); }
+const openModal = (id) => $(id).classList.remove('hidden');
+const closeModals = () => $$('.modal').forEach((m) => m.classList.add('hidden'));
 
 $$('[data-close-modal]').forEach((b) => b.addEventListener('click', closeModals));
 $$('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m) closeModals(); }));
@@ -662,45 +910,100 @@ $('#settings-btn').addEventListener('click', async () => {
   try {
     const h = await api('/api/health');
     $('#health').innerHTML =
-      `yt-dlp: ${h.yt_dlp ? escapeHtml(h.yt_dlp) : '<span style="color:var(--danger)">nicht gefunden</span>'}<br>` +
-      `ffmpeg: ${h.ffmpeg ? escapeHtml(h.ffmpeg) : '<span style="color:var(--danger)">nicht gefunden</span>'}`;
+      `yt-dlp: ${h.yt_dlp ? escapeHtml(h.yt_dlp) : '<span style="color:var(--danger)">—</span>'}<br>` +
+      `ffmpeg: ${h.ffmpeg ? escapeHtml(h.ffmpeg) : '<span style="color:var(--danger)">—</span>'}`;
   } catch {}
 });
 $('#help-btn').addEventListener('click', () => openModal('#help-modal'));
 
-$('#recents-btn').addEventListener('click', () => {
+/* ------------------------------------------------------------ recents */
+
+function renderRecents() {
   const list = $('#recents-list');
   const recents = state.settings?.recents || [];
-  list.innerHTML = recents.length ? '' : '<li class="empty-row">Noch nichts geladen.</li>';
+  list.innerHTML = '';
+  if (!recents.length) {
+    list.innerHTML = `<li class="empty-row">${t('rec.empty')}</li>`;
+    return;
+  }
   for (const r of recents) {
     const li = document.createElement('li');
     li.innerHTML = `
       <img src="${escapeHtml(r.thumb || '')}" alt="" />
-      <div>
+      <div class="r-body">
         <div class="r-title">${escapeHtml(r.title)}</div>
         <div class="r-sub">${fmtClock(r.duration)} · ${escapeHtml(r.id)}</div>
-      </div>`;
-    li.onclick = () => {
+      </div>
+      <button class="icon-btn icon-btn-sm r-del" title="${t('rec.remove')}">✕</button>`;
+
+    li.querySelector('.r-body').onclick = () => {
       closeModals();
       $('#url-input').value = `https://www.youtube.com/watch?v=${r.id}`;
       loadVideo(r.id);
     };
+    li.querySelector('.r-del').onclick = async (e) => {
+      e.stopPropagation();
+      const { recents: left } = await api(`/api/recents/${r.id}`, { method: 'DELETE' });
+      state.settings.recents = left;
+      renderRecents();
+    };
     list.appendChild(li);
   }
+}
+
+$('#recents-btn').addEventListener('click', () => {
+  renderRecents();
   openModal('#recents-modal');
 });
 
-/* settings bindings */
+$('#recents-clear').addEventListener('click', async () => {
+  if (!(state.settings.recents || []).length) return;
+  if (!confirm(t('rec.confirmClear'))) return;
+  await api('/api/recents', { method: 'DELETE' });
+  state.settings.recents = [];
+  renderRecents();
+  toast(t('toast.historyCleared'), 'ok');
+});
+
+/* ------------------------------------------------------------ settings bindings */
+
+$('#set-language').addEventListener('change', (e) => {
+  saveSettings({ language: e.target.value }, true);
+  setLang(e.target.value);
+  refreshDynamicText();
+  toast(t('toast.langChanged'), 'ok');
+});
+
+/** Everything that applyI18n() cannot reach because it is built in JS. */
+function refreshDynamicText() {
+  const fmtValue = comboFmt.value;
+  comboFmt.setOptions(Object.keys(state.containers).map((k) => ({ value: k, label: containerLabel(k) })), false);
+  comboFmt.setValue(fmtValue);
+
+  const defaults = $('#set-container');
+  const keep = defaults.value;
+  defaults.innerHTML = '';
+  for (const key of Object.keys(state.containers)) defaults.appendChild(new Option(containerLabel(key), key));
+  defaults.value = keep;
+
+  updateContainerHint();
+  renderBadges();
+  renderJobs();
+  renderSegments();
+  renderRecents();
+  syncInOutUI();
+  $('#load-btn').textContent = t('btn.load');
+}
+
 $('#set-resolution').addEventListener('change', (e) => {
   saveSettings({ resolution: Number(e.target.value) }, true);
   fillResolutions(state.video?.heights);
 });
 $('#set-container').addEventListener('change', (e) => {
   saveSettings({ container: e.target.value }, true);
-  $('#container-select').value = e.target.value;
+  comboFmt.setValue(e.target.value);
   updateContainerHint();
 });
-$('#container-select').addEventListener('change', updateContainerHint);
 $('#set-output').addEventListener('change', (e) => saveSettings({ output_dir: e.target.value }, true));
 $('#set-h264').addEventListener('change', (e) => saveSettings({ prefer_h264: e.target.checked }, true));
 $('#set-keyframes').addEventListener('change', (e) => saveSettings({ force_keyframes: e.target.checked }, true));
@@ -720,7 +1023,7 @@ $('#browse-btn').addEventListener('click', async () => {
     if (path) {
       $('#set-output').value = path;
       saveSettings({ output_dir: path }, true);
-      toast('Zielordner gesetzt.', 'ok');
+      toast(t('toast.folderSet'), 'ok');
     }
   } catch (err) {
     toast(err.message, 'error');
@@ -738,7 +1041,7 @@ $('#url-form').addEventListener('submit', (e) => {
   if (url) loadVideo(url);
 });
 
-// Beim Einfügen sofort laden - spart einen Klick.
+// Loading straight from the paste saves a click.
 $('#url-input').addEventListener('paste', (e) => {
   const text = (e.clipboardData || window.clipboardData).getData('text').trim();
   if (text) setTimeout(() => loadVideo(text), 30);
@@ -751,28 +1054,33 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') return closeModals();
   if (typing) return;
 
-  const modal = $$('.modal').some((m) => !m.classList.contains('hidden'));
-  if (modal && e.key !== '?') return;
+  const modalOpen = $$('.modal').some((m) => !m.classList.contains('hidden'));
+  if (modalOpen && e.key !== '?') return;
 
   const big = e.ctrlKey || e.metaKey ? 10 : e.shiftKey ? 1 : null;
 
   switch (e.key) {
-    case ' ': case 'k': case 'K':
-      e.preventDefault(); togglePlay(); break;
-    case 'ArrowLeft':
-      e.preventDefault(); big ? nudge(-big) : stepFrames(-1); break;
-    case 'ArrowRight':
-      e.preventDefault(); big ? nudge(big) : stepFrames(1); break;
+    case ' ': case 'k': case 'K': e.preventDefault(); togglePlay(); break;
+    case 'ArrowLeft': e.preventDefault(); big ? nudge(-big) : stepFrames(-1); break;
+    case 'ArrowRight': e.preventDefault(); big ? nudge(big) : stepFrames(1); break;
     case ',': e.preventDefault(); stepFrames(-1); break;
     case '.': e.preventDefault(); stepFrames(1); break;
     case 'j': case 'J': nudge(-5); break;
     case 'l': case 'L': nudge(5); break;
-    case 'i': e.shiftKey ? seek(state.inPoint) : setIn(); break;
+    case 'i': setIn(); break;
     case 'I': seek(state.inPoint); break;
-    case 'o': e.shiftKey ? seek(state.outPoint) : setOut(); break;
+    case 'o': setOut(); break;
     case 'O': seek(state.outPoint); break;
+    case 'z': zoomAt(1.6, state.current); break;
+    case 'Z': zoomAt(1 / 1.6, state.current); break;
+    case 'f': zoomToSelection(); break;
+    case 'F': fitAll(); break;
     case 'x': case 'X':
-      state.inPoint = 0; state.outPoint = state.duration; syncInOutUI(); toast('Auswahl zurückgesetzt.'); break;
+      state.inPoint = 0;
+      state.outPoint = state.duration;
+      syncInOutUI();
+      toast(t('toast.selectionReset'));
+      break;
     case 'p': case 'P': toggleLoop(); break;
     case 'a': case 'A': addSegment(); break;
     case 'm': case 'M': toggleMute(); break;
@@ -784,13 +1092,13 @@ document.addEventListener('keydown', (e) => {
       if (state.video) { e.preventDefault(); exportClip(currentExportSpec()); }
       break;
     case 's': case 'S': $('#settings-btn').click(); break;
-    case '?': modal ? closeModals() : openModal('#help-modal'); break;
+    case '?': modalOpen ? closeModals() : openModal('#help-modal'); break;
     default:
       if (/^[1-9]$/.test(e.key) && state.duration) seek(state.duration * (Number(e.key) / 10));
   }
 });
 
-// Der YouTube-iframe darf den Fokus nicht behalten, sonst frisst er die Tasten.
+// The YouTube iframe must not keep focus, otherwise it swallows the keys.
 window.addEventListener('blur', () => {
   setTimeout(() => {
     if (document.activeElement?.tagName === 'IFRAME') {
@@ -803,11 +1111,16 @@ window.addEventListener('blur', () => {
 /* ------------------------------------------------------------ boot */
 
 (async function init() {
+  comboRes = new Combo('#combo-resolution', { favKey: 'fav_resolutions' });
+  comboFmt = new Combo('#combo-container', {
+    favKey: 'fav_containers',
+    onChange: updateContainerHint,
+  });
+
   await loadSettings();
   syncInOutUI();
   refreshJobs();
 
-  // Falls die Zwischenablage bereits eine YouTube-URL enthält, vorschlagen.
   try {
     const text = await navigator.clipboard.readText();
     if (/youtu\.?be/.test(text)) $('#url-input').value = text.trim();

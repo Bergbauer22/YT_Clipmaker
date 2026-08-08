@@ -36,15 +36,18 @@ NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 DEFAULT_SETTINGS: dict[str, Any] = {
+    "language": "en",            # en | de
     "resolution": 1080,
     "output_dir": str(Path.home() / "Documents" / "Video" / "Clips"),
     "container": "mp4",          # mp4 | dnxhr | prores | audio
-    "prefer_h264": True,         # kein VP9/AV1 -> Resolve-freundlich
-    "force_keyframes": True,     # exakte Schnittkanten
-    "restrict_filenames": True,  # ASCII-sichere Dateinamen
+    "prefer_h264": True,         # no VP9/AV1 -> Resolve friendly
+    "force_keyframes": True,     # exact cut edges
+    "restrict_filenames": True,  # ASCII-safe file names
     "concurrent_fragments": 4,
     "volume": 0.85,
     "show_frames": True,
+    "fav_resolutions": [],       # starred export options, sorted to the top
+    "fav_containers": [],
     "recents": [],
 }
 
@@ -52,7 +55,7 @@ CONTAINER_LABELS = {
     "mp4": "MP4 (H.264/AAC)",
     "dnxhr": "MOV (DNxHR HQ + PCM)",
     "prores": "MOV (ProRes 422 + PCM)",
-    "audio": "Nur Audio (M4A)",
+    "audio": "Audio only (M4A)",
 }
 
 
@@ -88,13 +91,25 @@ def save_settings(data: dict[str, Any]) -> dict[str, Any]:
 def find_binary(name: str) -> str:
     path = shutil.which(name)
     if not path:
-        raise HTTPException(500, f"'{name}' wurde nicht im PATH gefunden.")
+        raise HTTPException(500, f"'{name}' was not found in PATH.")
     return path
 
 
 # --------------------------------------------------------------------------- #
 # Jobs
 # --------------------------------------------------------------------------- #
+
+#: Sprachneutrale Phasen-Keys - die UI übersetzt sie selbst.
+PHASE_TEXT = {
+    "queued": "Queued",
+    "downloading": "Downloading",
+    "muxing": "Muxing streams",
+    "converting": "Converting",
+    "done": "Done",
+    "error": "Failed",
+    "cancelled": "Cancelled",
+}
+
 
 class Job:
     def __init__(self, spec: dict[str, Any]) -> None:
@@ -103,7 +118,7 @@ class Job:
         self.title: str = spec.get("title") or spec["url"]
         self.status: str = "queued"
         self.progress: float = 0.0
-        self.phase: str = "Warteschlange"
+        self.phase_key: str = "queued"
         self.speed: str = ""
         self.eta: str = ""
         self.file: str | None = None
@@ -118,7 +133,8 @@ class Job:
             "title": self.title,
             "status": self.status,
             "progress": round(self.progress, 1),
-            "phase": self.phase,
+            "phase_key": self.phase_key,
+            "phase": PHASE_TEXT.get(self.phase_key, self.phase_key),
             "speed": self.speed,
             "eta": self.eta,
             "file": self.file,
@@ -214,7 +230,7 @@ def build_ytdlp_cmd(job: Job) -> list[str]:
 def run_ytdlp(job: Job) -> Path:
     cmd = build_ytdlp_cmd(job)
     job.status = "downloading"
-    job.phase = "Lade Ausschnitt"
+    job.phase_key = "downloading"
     job.proc = subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,
@@ -247,14 +263,14 @@ def run_ytdlp(job: Job) -> Path:
             tail.append(line)
             del tail[:-15]
             if "[Merger]" in line or "[VideoRemuxer]" in line:
-                job.phase = "Muxe Streams"
+                job.phase_key = "muxing"
 
     code = job.proc.wait()
     job.proc = None
     if job.cancelled:
-        raise RuntimeError("Abgebrochen")
+        raise RuntimeError("Cancelled by user")
     if code != 0 or not produced:
-        raise RuntimeError("\n".join(tail[-6:]) or f"yt-dlp beendet mit Code {code}")
+        raise RuntimeError("\n".join(tail[-6:]) or f"yt-dlp exited with code {code}")
     return Path(produced[-1])
 
 
@@ -271,7 +287,7 @@ def run_ffmpeg_convert(job: Job, src: Path) -> Path:
     duration = max(0.1, float(job.spec["end"]) - float(job.spec["start"]))
 
     job.status = "converting"
-    job.phase = f"Konvertiere nach {CONTAINER_LABELS[container]}"
+    job.phase_key = "converting"
     job.progress = 0.0
     job.speed = ""
     job.eta = ""
@@ -309,9 +325,9 @@ def run_ffmpeg_convert(job: Job, src: Path) -> Path:
     code = job.proc.wait()
     job.proc = None
     if job.cancelled:
-        raise RuntimeError("Abgebrochen")
+        raise RuntimeError("Cancelled by user")
     if code != 0:
-        raise RuntimeError(f"ffmpeg beendet mit Code {code}")
+        raise RuntimeError(f"ffmpeg exited with code {code}")
 
     if job.spec.get("keep_source") is False:
         try:
@@ -335,12 +351,12 @@ def worker() -> None:
             job.file = str(result)
             job.progress = 100.0
             job.status = "done"
-            job.phase = "Fertig"
+            job.phase_key = "done"
             job.speed = ""
             job.eta = ""
         except Exception as exc:  # noqa: BLE001 - Fehler landet in der UI
             job.status = "cancelled" if job.cancelled else "error"
-            job.phase = "Abgebrochen" if job.cancelled else "Fehler"
+            job.phase_key = "cancelled" if job.cancelled else "error"
             job.error = str(exc)
         finally:
             JOB_QUEUE.task_done()
@@ -404,7 +420,7 @@ def post_settings(payload: dict[str, Any]) -> dict[str, Any]:
 def video_info(req: InfoRequest) -> dict[str, Any]:
     video_id = extract_video_id(req.url)
     if not video_id:
-        raise HTTPException(400, "Keine gültige YouTube-URL oder Video-ID erkannt.")
+        raise HTTPException(400, "No valid YouTube URL or video ID recognised.")
 
     url = f"https://www.youtube.com/watch?v={video_id}"
     cmd = [find_binary("yt-dlp"), "-J", "--no-warnings", "--no-playlist", url]
@@ -414,7 +430,7 @@ def video_info(req: InfoRequest) -> dict[str, Any]:
     )
     if proc.returncode != 0:
         msg = (proc.stderr or "").strip().splitlines()
-        raise HTTPException(400, msg[-1] if msg else "yt-dlp konnte das Video nicht lesen.")
+        raise HTTPException(400, msg[-1] if msg else "yt-dlp could not read the video.")
 
     meta = json.loads(proc.stdout)
     heights, fps_by_height = set(), {}
@@ -453,6 +469,19 @@ def video_info(req: InfoRequest) -> dict[str, Any]:
     }
 
 
+@app.delete("/api/recents/{video_id}")
+def delete_recent(video_id: str) -> dict[str, Any]:
+    recents = [r for r in load_settings().get("recents", []) if r.get("id") != video_id]
+    save_settings({"recents": recents})
+    return {"recents": recents}
+
+
+@app.delete("/api/recents")
+def clear_recents() -> dict[str, Any]:
+    save_settings({"recents": []})
+    return {"recents": []}
+
+
 @app.get("/api/jobs")
 def list_jobs() -> dict[str, Any]:
     return {"jobs": [JOBS[i].as_dict() for i in JOB_ORDER if i in JOBS]}
@@ -461,10 +490,10 @@ def list_jobs() -> dict[str, Any]:
 @app.post("/api/jobs")
 def create_job(req: JobRequest) -> dict[str, Any]:
     if req.end <= req.start:
-        raise HTTPException(400, "Endzeit muss nach der Startzeit liegen.")
+        raise HTTPException(400, "End time must be after start time.")
     video_id = extract_video_id(req.url)
     if not video_id:
-        raise HTTPException(400, "Keine gültige YouTube-URL erkannt.")
+        raise HTTPException(400, "No valid YouTube URL recognised.")
 
     settings = load_settings()
     spec = {
@@ -492,13 +521,13 @@ def create_job(req: JobRequest) -> dict[str, Any]:
 def cancel_job(job_id: str) -> dict[str, Any]:
     job = JOBS.get(job_id)
     if not job:
-        raise HTTPException(404, "Job nicht gefunden.")
+        raise HTTPException(404, "Job not found.")
     job.cancelled = True
     if job.proc and job.proc.poll() is None:
         job.proc.terminate()
     elif job.status == "queued":
         job.status = "cancelled"
-        job.phase = "Abgebrochen"
+        job.phase_key = "cancelled"
     return job.as_dict()
 
 
@@ -518,7 +547,7 @@ def reveal(req: PathRequest) -> dict[str, Any]:
     settings = load_settings()
     target = Path(req.path) if req.path else Path(settings["output_dir"])
     if sys.platform != "win32":
-        raise HTTPException(400, "Nur unter Windows verfügbar.")
+        raise HTTPException(400, "Only available on Windows.")
     if target.is_file():
         subprocess.Popen(["explorer", "/select,", str(target)])
     else:
